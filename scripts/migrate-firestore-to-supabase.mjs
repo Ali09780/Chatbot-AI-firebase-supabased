@@ -1,0 +1,292 @@
+import "dotenv/config";
+
+import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import {
+  DocumentReference,
+  GeoPoint,
+  getFirestore,
+  Timestamp,
+} from "firebase-admin/firestore";
+import { createClient } from "@supabase/supabase-js";
+
+function requiredEnvironmentVariable(name) {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+function createFirebaseApp() {
+  const existing = getApps()[0];
+  if (existing) return existing;
+
+  return initializeApp({
+    credential: cert({
+      projectId: requiredEnvironmentVariable("FIREBASE_PROJECT_ID"),
+      clientEmail: requiredEnvironmentVariable("FIREBASE_CLIENT_EMAIL"),
+      privateKey: requiredEnvironmentVariable("FIREBASE_PRIVATE_KEY").replace(
+        /\\n/g,
+        "\n"
+      ),
+    }),
+  });
+}
+
+function normalize(value) {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  if (value instanceof GeoPoint) {
+    return { latitude: value.latitude, longitude: value.longitude };
+  }
+  if (value instanceof DocumentReference) {
+    return { firestoreReference: value.path };
+  }
+  if (Buffer.isBuffer(value)) return value.toString("base64");
+  if (Array.isArray(value)) return value.map(normalize);
+  if (typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, normalize(child)])
+    );
+  }
+  if (typeof value === "bigint") return value.toString();
+  return value;
+}
+
+function timestampToIso(value, fallback) {
+  const normalized = normalize(value);
+  if (typeof normalized === "string" && !Number.isNaN(Date.parse(normalized))) {
+    return normalized;
+  }
+  return fallback;
+}
+
+function toUserRecord(document) {
+  const data = document.data();
+  const knownFields = new Set([
+    "uid",
+    "email",
+    "name",
+    "photoURL",
+    "photoUrl",
+    "role",
+    "status",
+    "provider",
+    "permissions",
+    "metadata",
+    "createdAt",
+    "updatedAt",
+  ]);
+  const normalizedMetadata = normalize(data.metadata ?? {});
+  const metadataObject =
+    normalizedMetadata &&
+    typeof normalizedMetadata === "object" &&
+    !Array.isArray(normalizedMetadata)
+      ? normalizedMetadata
+      : { legacyMetadata: normalizedMetadata };
+  const metadata = {
+    ...metadataObject,
+    ...Object.fromEntries(
+      Object.entries(data)
+        .filter(([key]) => !knownFields.has(key))
+        .map(([key, value]) => [key, normalize(value)])
+    ),
+  };
+
+  return {
+    uid: document.id,
+    email: data.email ?? null,
+    name: data.name ?? null,
+    photo_url: data.photoURL ?? data.photoUrl ?? null,
+    role: ["user", "admin", "superadmin"].includes(data.role)
+      ? data.role
+      : "user",
+    status: typeof data.status === "string" ? data.status : "active",
+    provider: typeof data.provider === "string" ? data.provider : "password",
+    permissions: normalize(data.permissions ?? {}),
+    metadata,
+    created_at: timestampToIso(data.createdAt, new Date(0).toISOString()),
+    updated_at: timestampToIso(
+      data.updatedAt,
+      timestampToIso(data.createdAt, new Date(0).toISOString())
+    ),
+  };
+}
+
+async function collectMigrationData(firestore, firebaseAuth) {
+  const usersSnapshot = await firestore.collection("users").get();
+  const usersById = new Map(
+    usersSnapshot.docs.map((document) => [document.id, toUserRecord(document)])
+  );
+
+  const chatsSnapshot = await firestore.collection("chats").get();
+  const chats = [];
+  const messages = [];
+
+  for (const document of chatsSnapshot.docs) {
+    const data = document.data();
+    if (typeof data.uid !== "string" || !data.uid) {
+      throw new Error(`Chat ${document.id} has no valid owner uid.`);
+    }
+
+    if (!usersById.has(data.uid)) {
+      const firebaseUser = await firebaseAuth.getUser(data.uid);
+      const createdAt = new Date(0).toISOString();
+      usersById.set(data.uid, {
+        uid: data.uid,
+        email: firebaseUser.email ?? null,
+        name: firebaseUser.displayName ?? null,
+        photo_url: firebaseUser.photoURL ?? null,
+        role: "user",
+        status: firebaseUser.disabled ? "disabled" : "active",
+        provider: "password",
+        permissions: {},
+        metadata: { migratedProfileFromFirebaseAuth: true },
+        created_at: createdAt,
+        updated_at: createdAt,
+      });
+    }
+
+    const messageSnapshot = await document.ref.collection("messages").get();
+    const orderedMessages = messageSnapshot.docs
+      .map((messageDocument, fallbackOrder) => {
+        const message = messageDocument.data();
+        const parsedId = Number(messageDocument.id);
+        const order =
+          Number.isSafeInteger(message.order) && message.order >= 0
+            ? message.order
+            : Number.isSafeInteger(parsedId) && parsedId >= 0
+              ? parsedId
+              : fallbackOrder;
+        return {
+          document: messageDocument,
+          data: message,
+          order,
+        };
+      })
+      .sort((left, right) => left.order - right.order);
+
+    const seenOrders = new Set();
+    for (const item of orderedMessages) {
+      const role = item.data.role;
+      if (role !== "user" && role !== "assistant") {
+        throw new Error(
+          `Message ${document.id}/${item.document.id} has unsupported role data.`
+        );
+      }
+      if (typeof item.data.content !== "string") {
+        throw new Error(
+          `Message ${document.id}/${item.document.id} has no string content.`
+        );
+      }
+      if (seenOrders.has(item.order)) {
+        throw new Error(
+          `Chat ${document.id} has duplicate message order ${item.order}.`
+        );
+      }
+      seenOrders.add(item.order);
+      messages.push({
+        id: item.document.id,
+        chat_id: document.id,
+        message_order: item.order,
+        role,
+        content: item.data.content,
+        created_at: timestampToIso(
+          item.data.createdAt,
+          new Date(0).toISOString()
+        ),
+      });
+    }
+
+    const latestMessage = orderedMessages.at(-1)?.data;
+    const messageCount = Math.max(
+      Number.isSafeInteger(data.messageCount) && data.messageCount >= 0
+        ? data.messageCount
+        : 0,
+      orderedMessages.length
+        ? orderedMessages.at(-1).order + 1
+        : 0
+    );
+
+    chats.push({
+      id: document.id,
+      uid: data.uid,
+      title: typeof data.title === "string" ? data.title : "New chat",
+      preview:
+        typeof data.preview === "string"
+          ? data.preview
+          : typeof latestMessage?.content === "string"
+            ? latestMessage.content.slice(0, 200)
+            : "",
+      message_count: messageCount,
+      created_at: timestampToIso(data.createdAt, new Date(0).toISOString()),
+      updated_at: timestampToIso(
+        data.updatedAt,
+        timestampToIso(data.createdAt, new Date(0).toISOString())
+      ),
+    });
+  }
+
+  return {
+    users: [...usersById.values()],
+    chats,
+    messages,
+  };
+}
+
+async function upsertBatches(client, table, rows, conflictColumn) {
+  const batchSize = 500;
+  for (let index = 0; index < rows.length; index += batchSize) {
+    const { error } = await client
+      .from(table)
+      .upsert(rows.slice(index, index + batchSize), {
+        onConflict: conflictColumn,
+      });
+    if (error) {
+      throw new Error(`Supabase ${table} import failed: ${error.message}`);
+    }
+  }
+}
+
+async function main() {
+  const apply = process.argv.includes("--apply");
+  const app = createFirebaseApp();
+  const firestore = getFirestore(app);
+  const firebaseAuth = getAuth(app);
+  const data = await collectMigrationData(firestore, firebaseAuth);
+
+  console.log(
+    `${apply ? "Applying migration" : "Dry run"}: ` +
+      `${data.users.length} users, ${data.chats.length} chats, ` +
+      `${data.messages.length} messages.`
+  );
+
+  if (!apply) {
+    console.log("No Supabase data was changed. Add --apply to write these records.");
+    return;
+  }
+
+  const supabase = createClient(
+    requiredEnvironmentVariable("NEXT_PUBLIC_SUPABASE_URL"),
+    requiredEnvironmentVariable("SUPABASE_SECRET_KEY"),
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    }
+  );
+
+  await upsertBatches(supabase, "users", data.users, "uid");
+  await upsertBatches(supabase, "chats", data.chats, "id");
+  await upsertBatches(supabase, "messages", data.messages, "chat_id,id");
+
+  console.log("Firestore application data imported successfully.");
+}
+
+main().catch((error) => {
+  console.error("Firestore migration failed:", error);
+  process.exitCode = 1;
+});

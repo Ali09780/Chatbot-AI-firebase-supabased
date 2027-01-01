@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { FieldValue } from "firebase-admin/firestore";
  
 import { loginWithEmail } from "@/lib/firebase-auth";
 import { adminAuth } from "@/lib/firebase-admin";
-import { usersCollection } from "@/lib/firestore";
+import { userRepository } from "@/lib/database/repositories/user.repository";
  
 const SESSION_DURATION_MS = 5 * 24 * 60 * 60 * 1000; // 5 days
  
@@ -41,33 +40,15 @@ export async function POST(request: NextRequest) {
  
     const decoded = await adminAuth.verifyIdToken(idToken, true);
     const uid = decoded.uid;
+    const profile = await userRepository.resolveAuthProfile({
+      uid,
+      email: decoded.email ?? email,
+      name: decoded.name ?? null,
+      provider: "password",
+      photoURL: decoded.picture ?? null,
+    });
  
-    const userDoc = await usersCollection.doc(uid).get();
-    let role = "user";
-    let status = "active";
-    let provider = "password";
-    let name = decoded.name ?? null;
- 
-    if (userDoc.exists) {
-      const data = userDoc.data();
-      role = data?.role ?? "user";
-      status = data?.status ?? "active";
-      provider = data?.provider ?? "password";
-      name = data?.name ?? decoded.name ?? null;
-    } else {
-      await usersCollection.doc(uid).set({
-        uid,
-        name,
-        email,
-        role,
-        status,
-        provider,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    }
- 
-    if (status !== "active") {
+    if (profile.status !== "active") {
       return NextResponse.json(
         {
           success: false,
@@ -88,11 +69,11 @@ export async function POST(request: NextRequest) {
       user: {
         uid,
         id: uid,
-        email,
-        name,
-        role,
-        status,
-        provider,
+        email: profile.email,
+        name: profile.name,
+        role: profile.role,
+        status: profile.status,
+        provider: profile.provider,
       },
     });
  

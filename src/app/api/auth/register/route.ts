@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { FieldValue } from "firebase-admin/firestore";
 
 import { adminAuth } from "@/lib/firebase-admin";
-import { usersCollection } from "@/lib/firestore";
+import { userRepository } from "@/lib/database/repositories/user.repository";
 import { registerWithEmail } from "@/lib/firebase-auth";
 
 // 1. Validate incoming registration data
@@ -44,24 +43,30 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      // 4. Create user profile in Firestore
-      await usersCollection.doc(uid).set({
+      // 4. Create the application profile in Supabase
+      const now = new Date().toISOString();
+      await userRepository.create({
         uid,
         name: fullName,
         email,
+        photo_url: null,
         role: "user",
         status: "active",
-        createdAt: FieldValue.serverTimestamp(),
+        provider: "password",
+        permissions: {},
+        metadata: {},
+        created_at: now,
+        updated_at: now,
       });
-    } catch (firestoreError) {
-      // Roll back Authentication account if Firestore creation fails
+    } catch (databaseError) {
+      // Roll back the Authentication account if profile creation fails.
       try {
         await adminAuth.deleteUser(uid);
       } catch (rollbackError) {
         console.error("User rollback failed:", rollbackError);
       }
 
-      throw firestoreError;
+      throw databaseError;
     }
 
     // 5. Return successful response

@@ -1,8 +1,10 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { auth } from "@/lib/auth/options";
-import { usersCollection } from "@/lib/firestore";
+import { userRepository } from "@/lib/database/repositories/user.repository";
 
 export async function GET() {
+  await connection();
+
   try {
     const session = await auth();
 
@@ -31,32 +33,30 @@ export async function GET() {
       );
     }
 
-    const userDoc = await usersCollection.doc(uid).get();
-
-    if (!userDoc.exists) {
+    const profile = await userRepository.findById(uid);
+    if (!profile) {
       return NextResponse.json(
         { success: false, message: "User profile not found" },
         { status: 404 }
       );
     }
 
-    const data = userDoc.data();
-
     return NextResponse.json({
       success: true,
       user: {
         uid,
         id: uid,
-        email: data?.email ?? sessionUser.email ?? null,
-        name: data?.name ?? sessionUser.name ?? null,
-        role: data?.role ?? sessionUser.role ?? "user",
-        status: data?.status ?? sessionUser.status ?? "active",
-        provider: data?.provider ?? sessionUser.provider ?? "password",
-        createdAt: data?.createdAt ?? null,
-        updatedAt: data?.updatedAt ?? null,
+        email: profile.email ?? sessionUser.email ?? null,
+        name: profile.name ?? sessionUser.name ?? null,
+        role: profile.role ?? sessionUser.role ?? "user",
+        status: profile.status ?? sessionUser.status ?? "active",
+        provider: profile.provider ?? sessionUser.provider ?? "password",
+        createdAt: profile.created_at,
+        updatedAt: profile.updated_at,
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("Load user profile error:", error);
     return NextResponse.json(
       { success: false, message: "Unable to load profile." },
       { status: 500 }

@@ -1,16 +1,11 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { FieldValue } from "firebase-admin/firestore";
 
 import { loginWithEmail } from "@/lib/firebase-auth";
 import { adminAuth } from "@/lib/firebase-admin";
-import { usersCollection } from "@/lib/firestore";
-import { type Role } from "@/lib/dashboard-data";
+import { userRepository } from "@/lib/database/repositories/user.repository";
+import type { Role } from "@/lib/dashboard-data";
 import type { UserSession } from "./permissions";
-
-function isRole(value: unknown): value is Role {
-  return value === "user" || value === "admin" || value === "superadmin";
-}
 
 async function getOrCreateProfile(
   uid: string,
@@ -19,57 +14,21 @@ async function getOrCreateProfile(
   signInProvider: "password" | "google" = "password",
   photoURL: string | null = null
 ) {
-  const userDoc = await usersCollection.doc(uid).get();
-  let role: Role = "user";
-  let status = "active";
-  let provider = signInProvider;
-  let profileEmail = email;
-  let profileName = name;
-
-  if (userDoc.exists) {
-    const data = userDoc.data();
-    role = isRole(data?.role) ? data.role : "user";
-    status = data?.status ?? "active";
-    provider =
-      signInProvider === "google"
-        ? "google"
-        : data?.provider ?? signInProvider;
-    profileEmail = email ?? data?.email ?? null;
-    profileName = name ?? data?.name ?? null;
-
-    if (signInProvider === "google") {
-      await usersCollection.doc(uid).set(
-        {
-          email: profileEmail,
-          name: profileName,
-          photoURL: photoURL ?? data?.photoURL ?? null,
-          provider,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-    }
-  } else {
-    await usersCollection.doc(uid).set({
-      uid,
-      name: profileName,
-      email: profileEmail,
-      ...(signInProvider === "google" ? { photoURL } : {}),
-      role: "user",
-      status: "active",
-      provider: signInProvider,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-  }
+  const profile = await userRepository.resolveAuthProfile({
+    uid,
+    email,
+    name,
+    provider: signInProvider,
+    photoURL,
+  });
 
   return {
     uid,
-    email: profileEmail,
-    name: profileName,
-    role,
-    status,
-    provider,
+    email: profile.email,
+    name: profile.name,
+    role: profile.role,
+    status: profile.status,
+    provider: profile.provider,
   };
 }
 

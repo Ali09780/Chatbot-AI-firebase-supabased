@@ -1,22 +1,7 @@
-import { FieldValue } from "firebase-admin/firestore";
 import { NextResponse } from "next/server";
 
 import { getAuthenticatedUserId } from "@/lib/auth/api-session";
-import { chatsCollection } from "@/lib/firestore";
-
-function timestampToIso(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (value instanceof Date) return value.toISOString();
-  if (
-    value &&
-    typeof value === "object" &&
-    "toDate" in value &&
-    typeof value.toDate === "function"
-  ) {
-    return value.toDate().toISOString();
-  }
-  return new Date(0).toISOString();
-}
+import { chatRepository } from "@/lib/database/repositories/chat.repository";
 
 export async function GET() {
   try {
@@ -28,18 +13,13 @@ export async function GET() {
       );
     }
 
-    const snapshot = await chatsCollection.where("uid", "==", uid).get();
-    const chats = snapshot.docs
-      .map((doc) => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          title: String(data.title ?? "New chat"),
-          preview: String(data.preview ?? ""),
-          updatedAt: timestampToIso(data.updatedAt),
-        };
-      })
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const records = await chatRepository.listForUser(uid);
+    const chats = records.map((record) => ({
+      id: record.id,
+      title: record.title,
+      preview: record.preview,
+      updatedAt: record.updated_at,
+    }));
 
     return NextResponse.json({ success: true, chats });
   } catch (error) {
@@ -61,24 +41,15 @@ export async function POST() {
       );
     }
 
-    const chatRef = chatsCollection.doc();
-    const now = new Date().toISOString();
-    await chatRef.set({
-      uid,
-      title: "New chat",
-      preview: "",
-      messageCount: 0,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    const record = await chatRepository.createForUser(uid);
 
     return NextResponse.json({
       success: true,
       chat: {
-        id: chatRef.id,
-        title: "New chat",
-        preview: "",
-        updatedAt: now,
+        id: record.id,
+        title: record.title,
+        preview: record.preview,
+        updatedAt: record.updated_at,
       },
     });
   } catch (error) {

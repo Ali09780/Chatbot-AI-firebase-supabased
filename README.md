@@ -34,10 +34,11 @@ Keep `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and
 
 Google sign-in opens Firebase's Google popup, sends the resulting Firebase ID
 token to the existing NextAuth credentials provider, and verifies it with
-Firebase Admin before creating the NextAuth session. Firestore roles are read
-server-side; new Google profiles receive the `user` role, while existing roles
-and permissions are preserved. The dashboard checks the active server-side
-session before rendering and chooses the appropriate view from that role.
+Firebase Admin before creating the NextAuth session. User roles are read from
+the selected server-side database; new Google profiles receive the `user`
+role, while existing roles and permissions are preserved. The dashboard checks
+the active server-side session before rendering and chooses the appropriate
+view from that role.
 Unauthenticated visitors are redirected to `/login`.
 
 Email/password signup creates the Firebase account and then signs the new user
@@ -53,16 +54,52 @@ use the dashboard sign-out action to end the session.
 
 ## Chat history
 
-After signing in, create chats from the dashboard. Conversations are stored in
-Firestore in the `chats` collection, with messages in each chat's `messages`
-subcollection. Chat APIs require an active sign-in session and only return chats
-owned by that user. User, admin, and superadmin accounts can use the chatbot.
+After signing in, create chats from the dashboard. Conversations and messages
+are stored by the selected database provider. Chat APIs require an active
+sign-in session and only return chats owned by that user. User, admin, and
+superadmin accounts can use the chatbot.
 Set `GEMINI_API_KEY` in the server environment to enable the Gemini API. Chat
 requests are sent to `/api/chat` and generated with the stable
 [`gemini-3.5-flash-lite`](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
 model, which currently includes free-tier text input and output; the API key is
 never sent to the browser. Gemini is instructed to answer in English using
 concise bullet points.
+
+## Database providers
+
+The application supports Firebase Firestore and Supabase PostgreSQL through a
+shared server-side database contract. Set `DATABASE_PROVIDER` to `firebase` or
+`supabase`; it defaults to `supabase` to preserve the current migration setup.
+Repositories and application routes use the selected provider without changing
+business logic.
+
+Firebase Authentication and NextAuth remain enabled for both database
+providers. Changing `DATABASE_PROVIDER` does not migrate or synchronize data;
+ensure the selected database contains the needed profiles and chats before
+switching, then restart the application. Firebase uses the existing `users`
+and `chats` collections, with messages in each chat's `messages` subcollection.
+
+For Supabase, set `NEXT_PUBLIC_SUPABASE_URL` and the server-only
+`SUPABASE_SECRET_KEY` in the deployment environment. Never use the secret key
+in browser code. Before selecting Supabase, apply
+[`supabase/migrations/20270101155907_create_application_tables.sql`](./supabase/migrations/20270101155907_create_application_tables.sql)
+to the existing Supabase project's SQL editor. The migration creates the
+`users`, `chats`, and `messages` tables, enables row-level security, restricts
+direct client access, and grants access only to the server service role.
+
+To copy existing Firestore data into Supabase, the importer is dry-run by
+default. Configure the existing Firebase Admin service-account variables and
+Supabase server variables, then run:
+
+```bash
+npm run migrate:firestore
+```
+
+Review the reported counts and ensure the SQL migration has been applied before
+writing. Back up both databases, then explicitly run `npm run migrate:firestore
+-- --apply` once to import Firestore profiles, chats, and nested messages. The
+importer does not run automatically during build or deployment. After
+verification, set `DATABASE_PROVIDER=supabase` to use the imported data.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
