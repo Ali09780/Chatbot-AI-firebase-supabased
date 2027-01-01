@@ -7,8 +7,8 @@ import type {
   JsonValue,
   NewChatMessage,
 } from "@/lib/database/database.types";
-import { chatMessageRecordSchema } from "@/lib/database/database.schemas";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { chatMessageRecordSchema } from "@/lib/database/providers/supabase/supabase.types";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 
 function parseMessages(value: unknown): ChatMessageRecord[] {
   if (!Array.isArray(value)) {
@@ -34,7 +34,7 @@ function parseMessages(value: unknown): ChatMessageRecord[] {
 
 export class SupabaseChatDataStore implements ChatDataStore {
   async findMessages(chatId: string): Promise<ChatMessageRecord[]> {
-    const { data, error } = await getSupabaseAdmin()
+    const { data, error } = await supabaseAdmin
       .from("messages")
       .select("*")
       .eq("chat_id", chatId)
@@ -57,7 +57,7 @@ export class SupabaseChatDataStore implements ChatDataStore {
       content: message.content,
     }));
 
-    const { data, error } = await getSupabaseAdmin().rpc("append_chat_messages", {
+    const { data, error } = await supabaseAdmin.rpc("append_chat_messages", {
       p_chat_id: chatId,
       p_uid: uid,
       p_messages,

@@ -10,12 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-<<<<<<< HEAD
-    "migrate:firestore": "node scripts/migrate-firestore-to-supabase.mjs"
-=======
-    "migrate:firestore-to-supabase": "node scripts/migrate-firestore-to-supabase.mjs",
-    "test:migration": "node --test scripts/migrate-firestore-to-supabase.test.mjs"
->>>>>>> publish-firestore-supabase
+    "migrate:firestore": "node scripts/migrate-firestore-to-supabase.mjs",
+    "migrate:firestore-to-supabase": "node scripts/migrate-firestore-to-supabase.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
@@ -23,11 +19,7 @@
     "@supabase/supabase-js": "^2.121.0",
     "dotenv": "^18.0.10",
     "firebase": "^13.5.1",
-<<<<<<< HEAD
-    "firebase-admin": "^14.7.0",
-=======
     "firebase-admin": "^13.10.0",
->>>>>>> publish-firestore-supabase
     "lucide-react": "^1.97.0",
     "next": "16.5.3",
     "next-auth": "^5.0.0-beta.32",

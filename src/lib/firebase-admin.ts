@@ -30,5 +30,4 @@ const firebaseAdminApp =
       });
 
 export const adminAuth = getAuth(firebaseAdminApp);
-
 export const adminDb = getFirestore(firebaseAdminApp);

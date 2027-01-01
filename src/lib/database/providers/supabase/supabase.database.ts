@@ -8,7 +8,7 @@ import type {
   DatabaseFilter,
   FindOptions,
 } from "@/lib/database/database.types";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 
 type SupabaseErrorLike = {
   code?: string;
@@ -27,16 +27,14 @@ export function toDatabaseError(
 }
 
 export class SupabaseDatabase<T> extends AbstractDatabase<T> {
+  protected readonly client = supabaseAdmin;
+
   constructor(
     private readonly tableName: string,
     private readonly idColumn: keyof T & string,
     private readonly recordSchema: ZodType<T>
   ) {
     super();
-  }
-
-  private get client() {
-    return getSupabaseAdmin();
   }
 
   private parseRecord(value: unknown, operation: string): T {

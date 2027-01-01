@@ -4,11 +4,6 @@ import { z } from "zod";
 import { loginWithEmail } from "@/lib/firebase-auth";
 import { adminAuth } from "@/lib/firebase-admin";
 import { userRepository } from "@/lib/database/repositories/user.repository";
-import { FieldValue } from "firebase-admin/firestore";
- 
-import { loginWithEmail } from "@/lib/firebase-auth";
-import { adminAuth } from "@/lib/firebase-admin";
-import { usersCollection } from "@/lib/firestore";
  
 const SESSION_DURATION_MS = 5 * 24 * 60 * 60 * 1000; // 5 days
  
@@ -54,33 +49,6 @@ export async function POST(request: NextRequest) {
     });
  
     if (profile.status !== "active") {
- 
-    const userDoc = await usersCollection.doc(uid).get();
-    let role = "user";
-    let status = "active";
-    let provider = "password";
-    let name = decoded.name ?? null;
- 
-    if (userDoc.exists) {
-      const data = userDoc.data();
-      role = data?.role ?? "user";
-      status = data?.status ?? "active";
-      provider = data?.provider ?? "password";
-      name = data?.name ?? decoded.name ?? null;
-    } else {
-      await usersCollection.doc(uid).set({
-        uid,
-        name,
-        email,
-        role,
-        status,
-        provider,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    }
- 
-    if (status !== "active") {
       return NextResponse.json(
         {
           success: false,
@@ -106,11 +74,6 @@ export async function POST(request: NextRequest) {
         role: profile.role,
         status: profile.status,
         provider: profile.provider,
-        email,
-        name,
-        role,
-        status,
-        provider,
       },
     });
  
