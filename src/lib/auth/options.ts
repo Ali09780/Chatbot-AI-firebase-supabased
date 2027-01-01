@@ -1,6 +1,5 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import Google from "next-auth/providers/google";
 import { FieldValue } from "firebase-admin/firestore";
 
 import { loginWithEmail } from "@/lib/firebase-auth";
@@ -9,63 +8,41 @@ import { usersCollection } from "@/lib/firestore";
 import { type Role } from "@/lib/dashboard-data";
 import type { UserSession } from "./permissions";
 
-const FIREBASE_AUTH_URL =
-  "https://identitytoolkit.googleapis.com/v1/accounts";
-
-const FIREBASE_API_KEY = process.env.FIREBASE_WEB_API_KEY;
-
-async function signInWithIdp(idToken: string) {
-  if (!FIREBASE_API_KEY) {
-    throw new Error("Firebase web API key is missing");
-  }
-
-  const response = await fetch(
-    `${FIREBASE_AUTH_URL}:signInWithIdp?key=${FIREBASE_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        postBody: `id_token=${idToken}&providerId=google.com`,
-        requestUri: "http://localhost",
-        returnSecureToken: true,
-      }),
-      cache: "no-store",
-    }
-  );
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error?.message || "Google sign-in failed");
-  }
-
-  return data.idToken;
+function isRole(value: unknown): value is Role {
+  return value === "user" || value === "admin" || value === "superadmin";
 }
 
 async function getOrCreateProfile(
   uid: string,
   email: string | null,
   name: string | null,
-  signInProvider: "password" | "google" = "password"
+  signInProvider: "password" | "google" = "password",
+  photoURL: string | null = null
 ) {
   const userDoc = await usersCollection.doc(uid).get();
   let role: Role = "user";
   let status = "active";
   let provider = signInProvider;
+  let profileEmail = email;
+  let profileName = name;
 
   if (userDoc.exists) {
     const data = userDoc.data();
-    role = (data?.role as Role) ?? "user";
+    role = isRole(data?.role) ? data.role : "user";
     status = data?.status ?? "active";
-    provider = signInProvider === "google"
-      ? "google"
-      : data?.provider ?? signInProvider;
+    provider =
+      signInProvider === "google"
+        ? "google"
+        : data?.provider ?? signInProvider;
+    profileEmail = email ?? data?.email ?? null;
+    profileName = name ?? data?.name ?? null;
 
     if (signInProvider === "google") {
       await usersCollection.doc(uid).set(
         {
-          email: email ?? data?.email ?? null,
-          name: name ?? data?.name ?? null,
+          email: profileEmail,
+          name: profileName,
+          photoURL: photoURL ?? data?.photoURL ?? null,
           provider,
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -75,8 +52,9 @@ async function getOrCreateProfile(
   } else {
     await usersCollection.doc(uid).set({
       uid,
-      name,
-      email,
+      name: profileName,
+      email: profileEmail,
+      ...(signInProvider === "google" ? { photoURL } : {}),
       role: "user",
       status: "active",
       provider: signInProvider,
@@ -85,7 +63,14 @@ async function getOrCreateProfile(
     });
   }
 
-  return { uid, email, name, role, status, provider };
+  return {
+    uid,
+    email: profileEmail,
+    name: profileName,
+    role,
+    status,
+    provider,
+  };
 }
 
 export const authOptions = {
@@ -95,9 +80,57 @@ export const authOptions = {
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
+        firebaseIdToken: { label: "Firebase ID token", type: "text" },
       },
       async authorize(credentials) {
         const creds = credentials as { email?: string; password?: string } | undefined;
+
+        if (typeof credentials?.firebaseIdToken === "string") {
+          try {
+            const decoded = await adminAuth.verifyIdToken(
+              credentials.firebaseIdToken,
+              true
+            );
+
+            if (decoded.firebase.sign_in_provider !== "google.com") {
+              return null;
+            }
+
+            const profile = await getOrCreateProfile(
+              decoded.uid,
+              decoded.email ?? null,
+              decoded.name ?? null,
+              "google",
+              decoded.picture ?? null
+            );
+
+            if (profile.status !== "active") {
+              return null;
+            }
+
+            return {
+              id: decoded.uid,
+              ...profile,
+            } as UserSession;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+            if (
+              [
+                "auth/argument-error",
+                "auth/id-token-expired",
+                "auth/id-token-revoked",
+                "auth/invalid-id-token",
+                "auth/user-disabled",
+              ].some((code) => message.includes(code))
+            ) {
+              return null;
+            }
+
+            console.error("Firebase token sign-in error:", error);
+            throw new Error("Unable to sign in. Please try again.");
+          }
+        }
+
         if (!creds?.email || !creds?.password) {
           return null;
         }
@@ -149,77 +182,16 @@ export const authOptions = {
         }
       },
     }),
-    Google({
-      clientId: process.env.AUTH_GOOGLE_ID || process.env.GOOGLE_CLIENT_ID,
-      clientSecret:
-        process.env.AUTH_GOOGLE_SECRET || process.env.GOOGLE_CLIENT_SECRET,
-    }),
   ],
   pages: {
     signIn: "/login",
     error: "/login",
   },
     callbacks: {
-      async signIn(params: unknown) {
-        const { account, profile, user } = params as {
-          account?: { provider?: string; id_token?: string } | null;
-          profile?: Record<string, unknown>;
-          user?: Record<string, unknown>;
-        };
-
-        if (account?.provider === "google") {
-          const idToken = account.id_token;
-          if (!idToken) {
-            return false;
-          }
-
-          try {
-            const firebaseIdToken = await signInWithIdp(idToken);
-            const decoded = await adminAuth.verifyIdToken(firebaseIdToken, true);
-
-            const profileData = await getOrCreateProfile(
-              decoded.uid,
-              decoded.email ?? null,
-              decoded.name ?? null,
-              "google"
-            );
-
-            if (profileData.status !== "active") {
-              return false;
-            }
-
-            const sessionUser = {
-              id: decoded.uid,
-              uid: profileData.uid,
-              email: profileData.email,
-              name: profileData.name,
-              role: profileData.role,
-              status: profileData.status,
-              provider: profileData.provider,
-            };
-
-            if (user) {
-              Object.assign(user, sessionUser);
-            }
-            if (profile) {
-              Object.assign(profile, sessionUser);
-            }
-
-            return true;
-          } catch (error) {
-            console.error("Google sign-in error:", error);
-            return false;
-          }
-        }
-
-        return true;
-      },
       async jwt(params: unknown) {
-        const { token, user, account, profile } = params as {
+        const { token, user } = params as {
           token: Record<string, unknown>;
           user?: Partial<UserSession>;
-          account?: { provider?: string } | null;
-          profile?: Record<string, unknown>;
         };
 
         if (user) {
@@ -229,15 +201,6 @@ export const authOptions = {
           token.provider = user.provider ?? token.provider;
           token.email = user.email ?? token.email;
           token.name = user.name ?? token.name;
-        }
-
-        if (account?.provider === "google" && profile) {
-          token.uid = profile.uid ?? token.uid;
-          token.role = profile.role ?? token.role;
-          token.status = profile.status ?? token.status;
-          token.provider = profile.provider ?? token.provider;
-          token.email = profile.email ?? token.email;
-          token.name = profile.name ?? token.name;
         }
 
         return token;

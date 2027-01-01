@@ -18,18 +18,35 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## Google sign-in
 
-Configure `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` in the local environment,
-enable Google as a sign-in provider in Firebase Authentication, and add
-`http://localhost:3000/api/auth/callback/google` as an authorized redirect URI
-in the Google OAuth client. Google sign-in creates or updates the user's
-Firestore profile and signs them into the dashboard. The dashboard also checks
-the active server-side session before rendering; unauthenticated visitors are
-redirected to `/login`.
+Enable the Google provider in Firebase Console under **Authentication >
+Sign-in method** and add the application domain to Firebase Authentication's
+authorized domains. Set `NEXT_PUBLIC_FIREBASE_API_KEY`,
+`NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, and
+`NEXT_PUBLIC_FIREBASE_APP_ID` from the existing Firebase web app configuration.
+They should match `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`,
+`FIREBASE_PROJECT_ID`, and `FIREBASE_APP_ID`, respectively.
+These values are public Firebase client configuration, not Admin credentials.
+Keep `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and
+`FIREBASE_PRIVATE_KEY` server-only for Firebase Admin.
+
+Google sign-in opens Firebase's Google popup, sends the resulting Firebase ID
+token to the existing NextAuth credentials provider, and verifies it with
+Firebase Admin before creating the NextAuth session. Firestore roles are read
+server-side; new Google profiles receive the `user` role, while existing roles
+and permissions are preserved. The dashboard checks the active server-side
+session before rendering and chooses the appropriate view from that role.
+Unauthenticated visitors are redirected to `/login`.
 
 Email/password signup creates the Firebase account and then signs the new user
 in through NextAuth before redirecting to the dashboard. Existing users can sign
 in from `/login`; if credentials are rejected, the page directs new users to
 sign up.
+
+To test Google sign-in locally, start the app with `npm run dev`, open
+`http://localhost:3000/login`, and select **Continue with Google**. Test with
+both a new Google account and an account that already has a Firestore profile
+with a non-default role. A successful sign-in should survive a page refresh;
+use the dashboard sign-out action to end the session.
 
 ## Chat history
 

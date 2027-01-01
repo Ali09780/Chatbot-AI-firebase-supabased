@@ -1,27 +1,46 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut as signOutFirebase,
+} from "firebase/auth";
 import { signIn } from "next-auth/react";
+import { useRouter } from "next/navigation";
 
-function subscribeToLocation(callback: () => void) {
-  window.addEventListener("popstate", callback);
-  return () => window.removeEventListener("popstate", callback);
-}
+import { getFirebaseAuth } from "@/lib/firebase";
 
-function getGoogleAuthError() {
-  return new URLSearchParams(window.location.search).get("error");
-}
+function getGoogleErrorMessage(error: unknown) {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String(error.code)
+      : "";
 
-function getServerGoogleAuthError() {
-  return null;
-}
+  if (
+    code === "auth/popup-closed-by-user" ||
+    code === "auth/cancelled-popup-request"
+  ) {
+    return "Google sign-in was canceled. You can try again when you're ready.";
+  }
+  if (code === "auth/popup-blocked") {
+    return "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.";
+  }
+  if (
+    code === "auth/operation-not-allowed" ||
+    code === "auth/unauthorized-domain" ||
+    code === "auth/invalid-api-key" ||
+    (error instanceof Error &&
+      error.message === "Firebase web app configuration is incomplete.")
+  ) {
+    return "Google sign-in isn't configured for this site. Check the Firebase provider and web app settings.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "A network error interrupted Google sign-in. Check your connection and try again.";
+  }
 
-function getGoogleErrorMessage(errorCode: string | null) {
-  if (!errorCode) return "";
-  return errorCode === "AccessDenied"
-    ? "Google sign-in was denied. Check that your account is active and try again."
-    : "Google sign-in failed. Check your Google and Firebase provider settings, then try again.";
+  return "Google sign-in failed. Please try again.";
 }
 
 export function GoogleButton({
@@ -29,22 +48,46 @@ export function GoogleButton({
 }: {
   label?: string;
 }) {
+  const router = useRouter();
+  const requestInProgress = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const authError = useSyncExternalStore(
-    subscribeToLocation,
-    getGoogleAuthError,
-    getServerGoogleAuthError
-  );
-  const visibleError = error || getGoogleErrorMessage(authError);
 
   async function handleClick() {
+    if (requestInProgress.current) return;
+    requestInProgress.current = true;
     setError("");
     setLoading(true);
+
     try {
-      await signIn("google", { callbackUrl: "/dashboard" });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Google sign-in failed");
+      const firebaseAuth = getFirebaseAuth();
+      const credential = await signInWithPopup(
+        firebaseAuth,
+        new GoogleAuthProvider()
+      );
+      const firebaseIdToken = await credential.user.getIdToken();
+      await signOutFirebase(firebaseAuth);
+      const result = await signIn("credentials", {
+        firebaseIdToken,
+        callbackUrl: "/dashboard",
+        redirect: false,
+      });
+
+      if (!result || !result.ok || result.error) {
+        setError(
+          result?.error === "CredentialsSignin"
+            ? "We couldn't verify your Google account. Please try again."
+            : "Unable to complete sign-in. Check your connection and try again."
+        );
+        return;
+      }
+
+      router.replace("/dashboard");
+      router.refresh();
+    } catch (authError) {
+      setError(getGoogleErrorMessage(authError));
+    } finally {
+      requestInProgress.current = false;
       setLoading(false);
     }
   }
@@ -79,11 +122,11 @@ export function GoogleButton({
             />
           </svg>
         )}
-        {label}
+        {loading ? "Signing in…" : label}
       </button>
-      {visibleError ? (
+      {error ? (
         <p role="alert" className="text-xs font-medium text-rose-600">
-          {visibleError}
+          {error}
         </p>
       ) : null}
     </div>
