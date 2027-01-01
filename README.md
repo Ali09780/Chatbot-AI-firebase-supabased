@@ -2,9 +2,8 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-Use Node.js 24.12 or newer. The Firebase dependency tree requires this runtime;
-`package.json` declares the minimum so compatible deployment runtimes are
-selected.
+Use Node.js 26.x. The Firebase dependency tree requires a recent Node runtime;
+`package.json` pins the deployment major to Vercel's supported 26.x runtime.
 
 First, run the development server:
 
