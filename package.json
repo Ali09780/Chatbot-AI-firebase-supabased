@@ -10,8 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "migrate:firestore-to-supabase": "node scripts/migrate-firestore-to-supabase.mjs",
-    "test:migration": "node --test scripts/migrate-firestore-to-supabase.test.mjs"
+    "migrate:firestore": "node scripts/migrate-firestore-to-supabase.mjs",
+    "migrate:firestore-to-supabase": "node scripts/migrate-firestore-to-supabase.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
