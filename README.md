@@ -2,6 +2,10 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+Use Node.js 24.12 or newer. The Firebase dependency tree requires this runtime;
+`package.json` declares the minimum so compatible deployment runtimes are
+selected.
+
 First, run the development server:
 
 ```bash
