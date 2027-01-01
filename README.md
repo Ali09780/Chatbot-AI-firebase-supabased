@@ -34,11 +34,18 @@ Keep `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and
 
 Google sign-in opens Firebase's Google popup, sends the resulting Firebase ID
 token to the existing NextAuth credentials provider, and verifies it with
+<<<<<<< HEAD
 Firebase Admin before creating the NextAuth session. User roles are read from
 the selected server-side database; new Google profiles receive the `user`
 role, while existing roles and permissions are preserved. The dashboard checks
 the active server-side session before rendering and chooses the appropriate
 view from that role.
+=======
+Firebase Admin before creating the NextAuth session. Firestore roles are read
+server-side; new Google profiles receive the `user` role, while existing roles
+and permissions are preserved. The dashboard checks the active server-side
+session before rendering and chooses the appropriate view from that role.
+>>>>>>> publish-firestore-supabase
 Unauthenticated visitors are redirected to `/login`.
 
 Email/password signup creates the Firebase account and then signs the new user
@@ -52,12 +59,55 @@ both a new Google account and an account that already has a Firestore profile
 with a non-default role. A successful sign-in should survive a page refresh;
 use the dashboard sign-out action to end the session.
 
+<<<<<<< HEAD
 ## Chat history
 
 After signing in, create chats from the dashboard. Conversations and messages
 are stored by the selected database provider. Chat APIs require an active
 sign-in session and only return chats owned by that user. User, admin, and
 superadmin accounts can use the chatbot.
+=======
+## Firestore to Supabase migration
+
+The migration script scans every top-level Firestore collection and recursively
+scans subcollections, then upserts each document into the
+`public.firestore_documents` JSONB table using its Firestore path as the key.
+Firestore timestamps become ISO strings, GeoPoints become latitude/longitude
+objects, references become path objects, and byte values are base64 encoded.
+
+First run `supabase/migrations/20270101120000_create_firestore_documents.sql`
+in the Supabase SQL Editor. Ensure `.env` has the existing Firebase Admin
+credentials plus `NEXT_PUBLIC_SUPABASE_URL` and the server-only
+`SUPABASE_SECRET_KEY`. Never commit `.env` or the Supabase secret key.
+
+Run a read-only scan first:
+
+```bash
+npm run migrate:firestore-to-supabase -- --dry-run
+```
+
+After reviewing the counts, run the import explicitly:
+
+```bash
+npm run migrate:firestore-to-supabase -- --apply
+```
+
+The script uses idempotent upserts and does not delete source Firestore data or
+remove existing Supabase rows. Verify the imported document counts in Supabase:
+
+```sql
+SELECT collection_name, COUNT(*) AS total_documents
+FROM public.firestore_documents
+GROUP BY collection_name;
+```
+
+## Chat history
+
+After signing in, create chats from the dashboard. Conversations are stored in
+Firestore in the `chats` collection, with messages in each chat's `messages`
+subcollection. Chat APIs require an active sign-in session and only return chats
+owned by that user. User, admin, and superadmin accounts can use the chatbot.
+>>>>>>> publish-firestore-supabase
 Set `GEMINI_API_KEY` in the server environment to enable the Gemini API. Chat
 requests are sent to `/api/chat` and generated with the stable
 [`gemini-3.5-flash-lite`](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
@@ -65,6 +115,7 @@ model, which currently includes free-tier text input and output; the API key is
 never sent to the browser. Gemini is instructed to answer in English using
 concise bullet points.
 
+<<<<<<< HEAD
 ## Database providers
 
 The application supports Firebase Firestore and Supabase PostgreSQL through a
@@ -101,6 +152,8 @@ writing. Back up both databases, then explicitly run `npm run migrate:firestore
 importer does not run automatically during build or deployment. After
 verification, set `DATABASE_PROVIDER=supabase` to use the imported data.
 
+=======
+>>>>>>> publish-firestore-supabase
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

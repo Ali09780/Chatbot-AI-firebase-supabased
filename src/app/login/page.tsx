@@ -8,6 +8,9 @@ import type { UserSession } from "@/lib/auth/permissions";
 
 export const instant = false;
 
+import { AuthShell } from "@/components/auth/AuthShell";
+import { LoginForm } from "@/components/auth/LoginForm";
+
 export const metadata: Metadata = {
   title: "Sign In | AI Role Chatbot",
   description: "Sign in to your AI Role Chatbot workspace.",
@@ -21,6 +24,7 @@ export default async function LoginPage() {
     redirect("/dashboard");
   }
 
+export default function LoginPage() {
   return (
     <AuthShell variant="login">
       <LoginForm />

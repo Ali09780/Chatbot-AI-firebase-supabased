@@ -3,6 +3,10 @@ import { z } from "zod";
 
 import { adminAuth } from "@/lib/firebase-admin";
 import { userRepository } from "@/lib/database/repositories/user.repository";
+import { FieldValue } from "firebase-admin/firestore";
+
+import { adminAuth } from "@/lib/firebase-admin";
+import { usersCollection } from "@/lib/firestore";
 import { registerWithEmail } from "@/lib/firebase-auth";
 
 // 1. Validate incoming registration data
@@ -60,6 +64,17 @@ export async function POST(request: NextRequest) {
       });
     } catch (databaseError) {
       // Roll back the Authentication account if profile creation fails.
+      // 4. Create user profile in Firestore
+      await usersCollection.doc(uid).set({
+        uid,
+        name: fullName,
+        email,
+        role: "user",
+        status: "active",
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    } catch (firestoreError) {
+      // Roll back Authentication account if Firestore creation fails
       try {
         await adminAuth.deleteUser(uid);
       } catch (rollbackError) {
@@ -67,6 +82,7 @@ export async function POST(request: NextRequest) {
       }
 
       throw databaseError;
+      throw firestoreError;
     }
 
     // 5. Return successful response
