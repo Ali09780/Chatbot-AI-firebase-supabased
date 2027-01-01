@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 
 import { AuthShell } from "@/components/auth/AuthShell";
@@ -14,6 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function LoginPage() {
+  await connection();
   const session = await auth();
   const user = session?.user as UserSession | undefined;
 
