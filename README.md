@@ -51,6 +51,40 @@ both a new Google account and an account that already has a Firestore profile
 with a non-default role. A successful sign-in should survive a page refresh;
 use the dashboard sign-out action to end the session.
 
+## Firestore to Supabase migration
+
+The migration script scans every top-level Firestore collection and recursively
+scans subcollections, then upserts each document into the
+`public.firestore_documents` JSONB table using its Firestore path as the key.
+Firestore timestamps become ISO strings, GeoPoints become latitude/longitude
+objects, references become path objects, and byte values are base64 encoded.
+
+First run `supabase/migrations/20270101120000_create_firestore_documents.sql`
+in the Supabase SQL Editor. Ensure `.env` has the existing Firebase Admin
+credentials plus `NEXT_PUBLIC_SUPABASE_URL` and the server-only
+`SUPABASE_SECRET_KEY`. Never commit `.env` or the Supabase secret key.
+
+Run a read-only scan first:
+
+```bash
+npm run migrate:firestore-to-supabase -- --dry-run
+```
+
+After reviewing the counts, run the import explicitly:
+
+```bash
+npm run migrate:firestore-to-supabase -- --apply
+```
+
+The script uses idempotent upserts and does not delete source Firestore data or
+remove existing Supabase rows. Verify the imported document counts in Supabase:
+
+```sql
+SELECT collection_name, COUNT(*) AS total_documents
+FROM public.firestore_documents
+GROUP BY collection_name;
+```
+
 ## Chat history
 
 After signing in, create chats from the dashboard. Conversations are stored in
